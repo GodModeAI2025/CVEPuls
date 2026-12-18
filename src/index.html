@@ -57,6 +57,11 @@
       <div id="task-kev"><b>CISA KEV</b><span>Wartet</span></div>
     </div>
     <p id="runNote">Alle Daten werden in diesem Browser abgerufen und ausgewertet.</p>
+    <div class="memory">
+      <label><input type="checkbox" id="remember" aria-describedby="cacheNote"> Im Browser merken</label>
+      <span id="cacheNote" role="status">Optional · Kennungen und Datenstand lokal speichern, um künftig nur Änderungen nachzuladen.</span>
+      <div><button type="button" id="forget" hidden>Cache löschen</button><a href="#datenschutz">Datenschutz</a></div>
+    </div>
   </section>
   <div class="stats" role="group" aria-label="Kennzahlen">
     <article class="card purple"><h2><i>@layers</i>Eindeutige CVEs</h2><strong id="total"></strong><svg class="spark" aria-hidden="true"></svg><p id="unique"></p></article>

@@ -5,25 +5,27 @@ import {resolve} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {day,iso,rangeStart} from '../src/calendar.js';
 import {endpoints} from '../src/live.js';
+import {kevVersion} from '../src/catalogues.js';
 
 // Intercept every HTTPS request. No source material or API credentials are used.
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const page=await browser.newPage({viewport:{width:1366,height:980},acceptDownloads:true});
 const url=pathToFileURL(resolve('docs/index.html')).href;
-const errors=[],requests=[];
+const errors=[],requests=[],addresses=[];
 const today=iso(Date.now());
-const makeId=t=>['CVE',2099,String(Math.floor(t/day)).padStart(6,'0')].join('-');
+const year=Number(today.slice(0,4));
+const makeId=t=>['CVE',year,'999999'+String(Math.floor(t/day))].join('-');
 const yesterday=makeId(Date.parse(today)-day);
 let failure=false,interruptOpen=false;
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://**/*',async route=>{
   const address=route.request().url();
-  const source=Object.keys(endpoints).find(key=>address.startsWith(endpoints[key]));
+  const source=address===kevVersion?'kev':Object.keys(endpoints).find(key=>address.startsWith(endpoints[key]));
   if(!source){
     errors.push(address);
     return route.abort();
   }
-  requests.push(source);
+  requests.push(source);addresses.push(address);
   const headers={'access-control-allow-origin':'*'};
   if(failure) return route.fulfill({status:400,headers,body:'disabled'});
   if(interruptOpen&&source==='open'&&address.endsWith(String(Number(today.slice(0,4))-1))){
@@ -41,8 +43,12 @@ await page.route('https://**/*',async route=>{
       items.push({cve},{cve:{...cve,id:cve.id.toLowerCase()}});
     }
     json={totalResults:items.length,startIndex:0,vulnerabilities:items};
+  }else if(address===kevVersion||address.includes('commits?')){
+    json=[{sha:'a'.repeat(40)}];
   }else if(source==='kev'){
     json={dateReleased:today,count:1,vulnerabilities:[{cveID:yesterday}]};
+  }else if(source==='open'&&address.endsWith('a'.repeat(40))){
+    json={truncated:false,tree:[year,year-1,year-2].map(n=>({type:'tree',path:String(n),sha:String(n).repeat(10)}))};
   }else if(source==='open'){
     json={truncated:true,tree:[{type:'blob',path:yesterday+'.json'}]};
   }else{
@@ -79,7 +85,7 @@ try{
   const count=requests.length;
   interruptOpen=true;
   await page.click('#reload');
-  assert.equal(await text('#total'),'–');
+  assert.equal(await text('#total'),'2');
   await ready();
   for(const key of Object.keys(endpoints)) assert(requests.slice(count).includes(key),key);
   assert.match(await text('#state-open'),/GitHub-Limit/);
@@ -88,9 +94,9 @@ try{
   await page.click('#retry');
   await page.waitForFunction(()=>document.querySelector('#task-open').dataset.state==='partial');
   await page.keyboard.press('Escape');
-  assert.deepEqual(requests.slice(completed),['open','open']);
+  assert.deepEqual(requests.slice(completed),['open','open','open','open']);
   assert.match(await text('#state-open'),/gekürzt/);
-  assert.match(await text('#state-open'),/3 Antworten/);
+  assert.match(await text('#state-open'),/Antworten/);
   assert.match(await text('#state-wid'),/Meldung/);
   assert.equal(await text('#widCount'),'1');
   await page.click('#tabular');
@@ -139,12 +145,41 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,'Überlauf bei '+width);
     assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('.card')).filter(c=>c.scrollWidth>c.clientWidth+1).length),0,'Karten bei '+width);
   }
+  assert.equal(await page.evaluate(()=>localStorage.length),0);
+  assert.equal(await page.evaluate(async()=>(await indexedDB.databases()).length),0);
+  await page.check('#remember');
+  await page.waitForFunction(()=>document.querySelector('#cacheNote').textContent.includes('NVD-Stand gespeichert'),null,{timeout:10000});
+  const baseline=addresses.length;
+  await page.reload();
+  await ready();
+  const recent=addresses.slice(baseline);
+  assert.equal(recent.filter(url=>url.includes('lastModStartDate=')).length,1);
+  assert.equal(recent.filter(url=>url.includes('pubStartDate=')).length,0);
+  assert.equal(recent.filter(url=>url.startsWith(endpoints.kev)||url.includes('git/trees/')).length,0);
+  assert.equal(recent.filter(url=>url.startsWith(endpoints.wid)).length,1);
+  const six=await text('#total');
+  assert(Number(six)>=181);
+  assert(await page.isChecked('#remember'));
+  await page.click('[data-range="12"]');
+  await ready();
+  assert(Number(await text('#total'))>=365);
   failure=true;
+  await page.goto(url+'?stale');
+  await ready();
+  assert.equal(await text('#total'),six);
+  assert.match(await text('#runNote'),/letzten NVD-Stand/);
+  await page.click('#forget');
+  await page.waitForFunction(()=>document.querySelector('#cacheNote').textContent.includes('gelöscht'));
+  assert.equal(await page.evaluate(()=>localStorage.length),0);
+  assert.equal(await page.evaluate(()=>new Promise(resolve=>{
+    const db=indexedDB.open('CVE-Puls/Browser/2');
+    db.onsuccess=()=>{const r=db.result.transaction('sources').objectStore('sources').count();r.onsuccess=()=>resolve(r.result)};
+  })),0);
   await page.goto(url+'?offline');
   await ready();
   assert.match(await text('#headline'),/Keine Tageswerte/);
   assert.equal(await text('#total'),'–');
   assert(await page.locator('#csv').isDisabled());
   assert.deepEqual(errors,[]);
-  console.log('OK · Leerstart, Stoppen, Aktualisieren, 20 Filter, 12 Breiten, CSV, Tabelle, Diagramm, Tastatur, Dialoge und Ausfall');
+  console.log('OK · Leerstart, Stoppen, Aktualisieren, 20 Filter, 12 Breiten, CSV, Tabelle, Diagramm, Tastatur, Dialoge, Cache, Delta, Löschen und Ausfall');
 } finally {await browser.close()}

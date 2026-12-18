@@ -5,6 +5,9 @@ import {aggregate,insert,kevIds,openIds,publicAdvisory,publication,validId} from
 import {rangeStart,day,iso,period} from '../src/calendar.js';
 import {loadWid,loadOpen,loadNvd,loadKev,nvdWindow,createRun} from '../src/live.js';
 import {view,csv} from '../src/series.js';
+import {snapshot,restore,lifetime,canReplace} from '../src/cache.js';
+import {delayFor} from '../src/network.js';
+import {mergeChanges,kevVersion} from '../src/catalogues.js';
 
 // These are generated test cases, never records from an advisory.
 const now=Date.UTC(2099,11,18,10,20), start=Date.UTC(2099,11,12);
@@ -12,14 +15,23 @@ const key=i=>['CVE',2099,String(i).padStart(5,'0')].join('-');
 const row=(i,t)=>({cve:{id:key(i),published:iso(t)+'T12:00:00.000',vulnStatus:'New'}});
 const id=key(1);
 const dummy=()=>{};
+const hash=year=>String(year).repeat(10);
+const openList=url=>{
+  if(url.includes('commits?')) return [{sha:'a'.repeat(40)}];
+  if(url.endsWith('a'.repeat(40))) return {truncated:false,tree:[2099,2098,2097].map(year=>({type:'tree',path:String(year),sha:hash(year)}))};
+  return {tree:[{type:'blob',path:id+'.json'},{type:'tree',path:'x'}],truncated:url.endsWith('2099')};
+};
 function notice(i=1){
   return {document:{distribution:{tlp:{label:'WHITE'}},publisher:{namespace:'https://www.bsi.bund.de'},
     tracking:{id:['WID','SEC','W',2099,i].join('-'),current_release_date:iso(now)}},
     vulnerabilities:[{cve:key(i)},{cve:key(i).toLowerCase()}]};
 }
-test('Keine CVE-Daten oder persistenten Ablagen in der ausgelieferten HTML-Datei',()=>{
+test('Keine CVE-Daten in der HTML-Datei, Cache freiwillig und löschbar',()=>{
   const text=readFileSync('docs/index.html','utf8');
-  assert.doesNotMatch(text,/CVE-\d{4}-\d{4,}|daily\.json|application\/json" id="data"|localStorage|indexedDB|sessionStorage|public-index/i);
+  assert.doesNotMatch(text,/CVE-\d{4}-\d{4,}|daily\.json|application\/json" id="data"|sessionStorage/i);
+  assert.match(text,/id="remember"/);
+  assert.doesNotMatch(text,/id="remember"[^>]+checked/);
+  assert.match(text,/Cache löschen/);
   assert.match(text,/Daten aktualisieren/);
   assert.match(text,/vulnerability\.circl\.lu/);
 });
@@ -91,7 +103,7 @@ test('KEV-Datensatz und OpenCVE-Verzeichnisse werden überprüft',async()=>{
   const run=createRun(now);
   await loadKev(run,async()=>({dateReleased:iso(now),count:2,vulnerabilities:[{cveID:id},{cveID:id}]}),dummy);
   assert.equal(run.refs.kev.size,1);
-  await loadOpen(run,async url=>({tree:[{type:'blob',path:id+'.json'},{type:'tree',path:'x'}],truncated:url.endsWith(String(new Date(now).getUTCFullYear()))}),dummy);
+  await loadOpen(run,openList,dummy);
   assert.equal(run.refs.open.size,1);assert.equal(run.truncated.length,1);
 });
 test('NVD-Seiten vom neuesten Rand zum älteren Teil, jeweils lückenlos und einmal',async()=>{
@@ -148,6 +160,7 @@ test('Nach einer Unterbrechung werden bereits geladene Jahreslisten übersprunge
   const run=createRun(now);
   const called=[];
   const get=async url=>{
+    if(url.includes('commits?')||url.endsWith('a'.repeat(40))) return openList(url);
     called.push(url.slice(-4));
     if(called.length===2) throw Error('Abrufgrenze');
     return {tree:[{type:'blob',path:id+'.json'}],truncated:false};
@@ -157,4 +170,99 @@ test('Nach einer Unterbrechung werden bereits geladene Jahreslisten übersprunge
   assert.deepEqual(called,['2099','2098','2098','2097']);
   assert.deepEqual(run.openYears,[2099,2098,2097]);
   assert.equal(run.refs.open.size,1);
+});
+test('NVD-Änderungen werden atomar übernommen, einschließlich Rücknahmen und neuem Zähltag',async()=>{
+  const run=createRun(now);
+  run.from=period(now,6).from;
+  run.nvdAt=now-day;
+  run.ids=new Map([[key(1),iso(start)],[key(2),iso(start)]]);
+  const records=[row(1,start+day),row(2,start),row(3,start+day),row(3,start+day),row(4,start-200*day)];
+  records[1].cve.vulnStatus='Rejected';
+  let calls=0;
+  await loadNvd(run,async url=>{
+    calls++;
+    const p=new URL(url).searchParams;
+    assert(p.has('lastModStartDate')&&p.has('lastModEndDate')&&!p.has('pubStartDate'));
+    return {startIndex:0,totalResults:records.length,vulnerabilities:records};
+  },dummy);
+  assert.equal(calls,1);
+  assert.deepEqual([...run.ids],[[key(1),iso(start+day)],[key(3),iso(start+day)]]);
+  assert.equal(run.nvdAt,now);
+});
+test('Unterbrochene NVD-Änderungsliste erhält den vorherigen Stand und den Zeitstempel',async()=>{
+  const run=createRun(now);
+  run.from=period(now,6).from;run.nvdAt=now-day;run.ids.set(id,iso(start));
+  await assert.rejects(loadNvd(run,async url=>{
+    if(Number(new URL(url).searchParams.get('startIndex'))) throw Error('Ausfall');
+    return {startIndex:0,totalResults:2001,vulnerabilities:Array.from({length:2000},(_,i)=>row(100+i,start))};
+  },dummy),/Ausfall/);
+  assert.equal(run.nvdAt,now-day);
+  assert.deepEqual([...run.ids],[[id,iso(start)]]);
+});
+test('NVD-Teilstand ruft nach Wiederöffnung nur Änderungen und fehlende ältere Tage ab',async()=>{
+  const before=createRun(now-day),after=createRun(now);
+  before.from=iso(start);before.nvdAt=before.now;before.ids.set(id,iso(start));
+  assert(restore(after,snapshot(before,'nvd')));
+  const periods=[];
+  await loadNvd(after,async url=>{
+    const p=new URL(url).searchParams;
+    if(p.has('lastModStartDate')) return {startIndex:0,totalResults:0,vulnerabilities:[]};
+    const a=Date.parse(p.get('pubStartDate')+'Z');
+    periods.push([a,Date.parse(p.get('pubEndDate')+'Z')]);
+    return {startIndex:0,totalResults:1,vulnerabilities:[row(Math.floor(a/day),a)]};
+  },dummy);
+  assert.equal(periods[0][1],start-1);
+  assert.equal(after.from,period(now,6).from);
+  assert.equal(after.ids.get(id),iso(start));
+});
+test('Alter Cache endet am Abrufdatum und erfindet keine Tage nach einer Lücke',()=>{
+  const old=createRun(now-2*day),next=createRun(now);
+  old.nvdAt=old.now;old.from=period(old.now,6).from;old.ids.set(id,iso(start));
+  const saved=snapshot(old,'nvd');
+  assert(restore(next,saved));
+  const d=aggregate(next.nvdAt,next.from,next.ids,next.refs);
+  d.anchor=iso(now);
+  assert.equal(view(d,'6','all').at(-1).date,iso(now-3*day));
+  for(const entry of [{...saved,at:now-lifetime-1},{...saved,at:now+1},{...saved,ids:{}},{...saved,version:0}])
+    assert(!restore(createRun(now),entry));
+});
+test('WID-Änderungsabruf ersetzt geänderte Referenzen und hält gemeinsame IDs',async()=>{
+  const before=createRun(now-day),after=createRun(now);
+  await loadWid(before,async()=>[notice(1),notice(2)],dummy);
+  assert(restore(after,snapshot(before,'wid')));
+  await loadWid(after,async url=>{
+    assert.equal(new URL(url).searchParams.get('since'),iso(now-2*day));
+    return [{...notice(1),vulnerabilities:[{cve:key(3)}]}];
+  },dummy);
+  assert.deepEqual([...after.refs.wid].sort(),[key(2),key(3)]);
+});
+test('Versionsprüfung vermeidet identische KEV-Downloads und OpenCVE-Verzeichnisse',async()=>{
+  const first=createRun(now-day),second=createRun(now);
+  await loadKev(first,async url=>url===kevVersion?[{sha:'a'.repeat(40)}]:{count:1,dateReleased:iso(now),vulnerabilities:[{cveID:id}]},dummy);
+  await loadOpen(first,openList,dummy);
+  for(const k of ['open','kev']) assert(restore(second,snapshot(first,k)));
+  const visited=[];
+  const get=async url=>{visited.push(url);return [{sha:'a'.repeat(40)}]};
+  await loadKev(second,get,dummy);
+  await loadOpen(second,get,dummy);
+  assert.equal(visited.length,2);
+  assert(visited.every(url=>url.includes('commits?')));
+  assert.equal(second.refs.open.size,1);assert.equal(second.refs.kev.size,1);
+});
+test('OpenCVE-Vergleich erkennt Umbenennung und ignoriert unvollständige Dateilisten',()=>{
+  const ids=new Set([id]);
+  const changes={status:'ahead',files:[{status:'renamed',previous_filename:'2099/'+id+'.json',filename:'2099/'+key(2)+'.json'}]};
+  assert.equal(mergeChanges(ids,changes,[2099]),2);
+  assert.deepEqual([...ids],[key(2)]);
+  assert.equal(mergeChanges(ids,{status:'ahead',files:Array(300).fill({})},[2099]),null);
+});
+test('Vorübergehende NVD-Ausfälle und explizite Wartefristen führen zu gestaffelten Pausen',()=>{
+  assert.deepEqual([0,1,2,3].map(i=>delayFor('nvd',i)),[35,65,100,null]);
+  assert.equal(delayFor('nvd',0,'90'),91);
+});
+
+test('Ein später gestarteter Tab überschreibt keinen vollständigen Stand mit zwei Tagen',()=>{
+  const older={at:now-day,progress:-Date.parse(period(now,6).from)};
+  assert(!canReplace(older,{key:'nvd',at:now,progress:-start,from:iso(start)}));
+  assert(canReplace(older,{key:'nvd',at:now,progress:older.progress,from:period(now,6).from}));
 });

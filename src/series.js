@@ -1,7 +1,7 @@
 import {rangeStart} from './calendar.js';
 
 export function view(data,range,key) {
-  const first=rangeStart(data.stop,range);
+  const first=rangeStart(data.anchor||data.stop,range);
   const rows=[];
   let sum=0;
   data.rows.forEach((row,i)=>{

@@ -1,78 +1,14 @@
 import {day,iso,period} from './calendar.js';
-import {publication,insert,kevIds,publicAdvisory,openIds} from './aggregate.js';
+import {publication,insert,publicAdvisory} from './aggregate.js';
+import {indexWid} from './cache.js';
+export {loadOpen,loadKev} from './catalogues.js';
 
 export const endpoints={
   nvd:'https://services.nvd.nist.gov/rest/json/cves/2.0',
   wid:'https://vulnerability.circl.lu/api/vulnerability/',
-  kev:'https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json',
-  open:'https://api.github.com/repos/opencve/opencve-kb/git/trees/main:'
+  kev:'https://raw.githubusercontent.com/cisagov/kev-data/',
+  open:'https://api.github.com/repos/opencve/opencve-kb/'
 };
-const waitFor={nvd:6600,wid:3300,open:1100,kev:1000};
-const nextRequest={};
-const abortError=()=>new DOMException('Abgebrochen','AbortError');
-function pause(ms,signal){
-  if(signal.aborted) throw abortError();
-  if(ms<=0) return;
-  return new Promise((resolve,reject)=>{
-    const stop=()=>{clearTimeout(timer);reject(abortError())};
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve()},ms);
-    signal.addEventListener('abort',stop,{once:true});
-  });
-}
-export async function request(source,url,signal,notify){
-  for(let attempt=0;;attempt++){
-    await pause((nextRequest[source]||0)-Date.now(),signal);
-    if(signal.aborted) throw abortError();
-    nextRequest[source]=Date.now()+waitFor[source];
-    const controller=new AbortController();
-    const abort=()=>controller.abort();
-    signal.addEventListener('abort',abort,{once:true});
-    const timer=setTimeout(abort,60000);
-    try{
-      const response=await fetch(url,{signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
-      if(response.ok) {
-        const payload=await response.json();
-        if(signal.aborted) throw abortError();
-        return payload;
-      }
-      const code=response.status;
-      await response.body?.cancel();
-      if(source==='open'&&code===403) {
-        const reset=Number(response.headers.get('x-ratelimit-reset'))*1000;
-        const stamp=reset>Date.now()?new Date(reset).toISOString().slice(11,19)+' UTC':'später';
-        throw Error('GitHub-Limit · '+(stamp==='später'?'später erneut versuchen':'erneut ab '+stamp));
-      }
-      if(code===429||code===403){
-        const seconds=Number(response.headers.get('retry-after'))||60;
-        nextRequest[source]=Date.now()+Math.max(31,seconds+1)*1000;
-        if(attempt<1&&seconds<=90) {
-          notify('Abrufgrenze · warte '+Math.max(31,seconds+1)+' s');
-          continue;
-        }
-      }
-      if(code>=500 && attempt===0){
-        nextRequest[source]=Date.now()+10000;
-        notify('Server beschäftigt · zweiter Versuch');
-        continue;
-      }
-      throw Error('HTTP '+code);
-    }catch(error){
-      if(signal.aborted) throw abortError();
-      if(error instanceof TypeError || error.name==='AbortError') {
-        if(attempt===0) {
-          nextRequest[source]=Math.max(nextRequest[source],Date.now()+3000);
-          notify('Verbindung prüfen · zweiter Versuch');
-          continue;
-        }
-        throw Error('Verbindung fehlgeschlagen');
-      }
-      throw error;
-    }finally{
-      clearTimeout(timer);
-      signal.removeEventListener('abort',abort);
-    }
-  }
-}
 const size=2000;
 const time=ms=>new Date(ms).toISOString().slice(0,-1);
 export async function nvdWindow(start,end,get,complete){
@@ -114,7 +50,50 @@ export async function nvdWindow(start,end,get,complete){
     offset-=size;
   }
 }
+// Merge modifications only after every page in the time range was validated.
+// Leave the previous cursor untouched on network errors. Updates may change
+// the publication date, reject an ID, or reinstate a previously rejected ID.
+export async function nvdDelta(run,get){
+  const start=Math.max(0,run.nvdAt-10*60000);
+  const changes=new Map();
+  let total,offset=0;
+  do{
+    const params=new URLSearchParams({lastModStartDate:time(start),lastModEndDate:time(run.now),resultsPerPage:String(size),startIndex:String(offset)});
+    const page=await get(endpoints.nvd+'?'+params);
+    if(!Number.isSafeInteger(page.totalResults)||page.totalResults<0||page.startIndex!==offset||
+       !Array.isArray(page.vulnerabilities)||page.vulnerabilities.length!==Math.min(size,page.totalResults-offset))
+      throw Error('Unvollständige NVD-Änderungsliste');
+    total??=page.totalResults;
+    if(total!==page.totalResults) throw Error('Änderungsliste während des Abrufs geändert');
+    for(const entry of page.vulnerabilities){
+      const row=publication(entry.cve);
+      if(row.date>iso(run.now)) throw Error('Ungültiger NVD-Zähltag');
+      changes.set(row.id,row.rejected||row.date<run.from?null:row.date);
+    }
+    offset+=page.vulnerabilities.length;
+  }while(offset<total);
+  let difference=0;
+  for(const [id,date] of changes){
+    if(date==null){
+      if(run.ids.delete(id)) difference++;
+    }else if(run.ids.get(id)!==date){
+      run.ids.set(id,date);
+      difference++;
+    }
+  }
+  run.nvdAt=run.now;
+  return difference;
+}
+function accepted(run){
+  let count=0;
+  for(const date of run.ids.values()) if(date&&date>=run.from) count++;
+  return count;
+}
 export async function loadNvd(run,get,emit){
+  if(run.from&&run.nvdAt&&run.nvdAt<run.now){
+    const changed=await nvdDelta(run,get);
+    emit({from:run.from,count:accepted(run),changed});
+  }
   const {stop}=period(run.now);
   let edge=run.from?Date.parse(run.from):run.now+1;
   let amount=0;
@@ -123,69 +102,81 @@ export async function loadNvd(run,get,emit){
     const start=!run.from?Date.parse(stop)-2*day:Math.max(target,edge-90*day);
     await nvdWindow(start,edge-1,get,(from,rows,n,total)=>{
       for(const [id,date] of rows) insert(run.ids,{id,date,rejected:date===null});
+      if(from>stop) return;
       run.from=from;
-      emit({from,count:run.ids.size,windowCount:n,windowTotal:total});
+      run.nvdAt=run.now;
+      emit({from,count:accepted(run),windowCount:n,windowTotal:total});
     });
     edge=start;
     amount++;
     if(amount>8) throw Error('Unerwartetes Zeitfenster');
   }
 }
+const cap=100;
+async function widPage(since,page,get,lastPage){
+  const params=new URLSearchParams({source:'csaf_certbund',since,per_page:String(cap),page:String(page),date_sort:'updated',sort_order:'desc'});
+  const result=await get(endpoints.wid+'?'+params);
+  const list=Array.isArray(result)?result:result?.data;
+  if(!Array.isArray(list)||list.length>cap) throw Error('CIRCL-Antwort unvollständig');
+  const items=list.map(publicAdvisory).filter(Boolean);
+  const signature=items.map(item=>item.id).join(',');
+  if(list.length===cap&&(!signature||signature===lastPage)) throw Error('CIRCL-Seite fehlt');
+  return {items,signature,skipped:list.length-items.length,done:list.length<cap};
+}
+function applyWid(run,items){
+  let changed=0;
+  for(const item of items){
+    const older=run.wid.items.get(item.id);
+    if(older&&(older.stamp>item.stamp||(older.stamp===item.stamp&&older.ids.size===item.ids.size&&[...item.ids].every(id=>older.ids.has(id))))) continue;
+    run.wid.items.set(item.id,{stamp:item.stamp,ids:item.ids});
+    run.wid.updated=Math.max(run.wid.updated,item.stamp);
+    changed++;
+  }
+  if(changed) indexWid(run);
+  return changed;
+}
 export async function loadWid(run,get,emit){
-  // CIRCL documents since= for time-limited first sync. Only public WID
-  // advisories are used; full advisory text never leaves this worker.
-  const cap=100;
   const wid=run.wid;
-  while(true){
-    const since=period(run.now,run.months).from;
-    if(since!==wid.since){
-      // A longer interval adds older pages to the descending result. Reread
-      // the boundary page and use advisory IDs to reject overlap.
+  function report(extra={}){
+    emit({count:wid.items.size,ids:run.refs.wid.size,from:wid.since,latest:iso(wid.updated),skipped:wid.skipped,...extra});
+  }
+  // With a saved cursor, fetch just new or revised advisories plus one UTC
+  // day of overlap. Replace each changed advisory's reference set atomically.
+  if(wid.at&&wid.at<run.now){
+    const since=iso(wid.at-day);
+    const updated=[];
+    let page=1,signature=null;
+    for(;;){
+      const batch=await widPage(since,page++,get,signature);
+      updated.push(...batch.items);
+      signature=batch.signature;
+      if(batch.done) break;
+    }
+    const changed=applyWid(run,updated);
+    wid.at=run.now;
+    report({changed});
+  }
+  for(;;){
+    const target=period(run.now,run.months).from;
+    if(wid.complete&&wid.since<=target) return;
+    if(!wid.since||wid.since>target){
       wid.page=Math.max(1,wid.page-1);
-      wid.since=since;
+      wid.since=target;
       wid.lastPage=null;
+      wid.complete=false;
     }
-    const params=new URLSearchParams({source:'csaf_certbund',since,per_page:String(cap),page:String(wid.page),date_sort:'updated',sort_order:'desc'});
-    const result=await get(endpoints.wid+'?'+params);
-    const list=Array.isArray(result)?result:result?.data;
-    if(!Array.isArray(list)||list.length>cap) throw Error('CIRCL-Antwort unvollständig');
-    const pageIds=[];
-    for(const raw of list){
-      const item=publicAdvisory(raw);
-      if(!item) {wid.skipped++;continue}
-      pageIds.push(item.id);
-      if(wid.seen.has(item.id)) continue;
-      wid.seen.add(item.id);
-      wid.updated=Math.max(wid.updated,item.stamp);
-      for(const id of item.ids) run.refs.wid.add(id);
-    }
-    const signature=pageIds.join(',');
-    if(!wid.seen.size || (list.length===cap&&signature===wid.lastPage)) throw Error('CIRCL-Seite fehlt');
-    wid.lastPage=signature;
+    const result=await widPage(wid.since,wid.page,get,wid.lastPage);
+    applyWid(run,result.items);
+    if(!wid.items.size) throw Error('CIRCL-Seite fehlt');
+    wid.lastPage=result.signature;
+    wid.skipped+=result.skipped;
     wid.page++;
-    emit({count:wid.seen.size,ids:run.refs.wid.size,from:since,latest:iso(wid.updated),skipped:wid.skipped});
-    if(list.length<cap && since===period(run.now,run.months).from) return;
+    wid.at=run.now;
+    wid.complete=result.done;
+    report();
   }
-}
-export async function loadOpen(run,get,emit){
-  const endYear=Number(iso(run.now).slice(0,4));
-  // Filename indexes only. GitHub may truncate very large year directories.
-  for(let year=endYear;year>=endYear-2;year--){
-    if(run.openYears.includes(year)) continue;
-    const result=await get(endpoints.open+year);
-    const ids=openIds(result);
-    for(const id of ids) run.refs.open.add(id);
-    run.openYears.push(year);
-    if(result.truncated) run.truncated.push(year);
-    emit({count:run.refs.open.size,years:[...run.openYears],truncated:[...run.truncated]});
-  }
-}
-export async function loadKev(run,get,emit){
-  const result=await get(endpoints.kev);
-  run.refs.kev=kevIds(result);
-  emit({count:run.refs.kev.size,latest:iso(result.dateReleased)});
 }
 export function createRun(now,months=6) {
-  return {now,months,ids:new Map(),refs:{wid:new Set(),kev:new Set(),open:new Set()},
-    wid:{page:1,seen:new Set(),updated:0,skipped:0},openYears:[],truncated:[]};
+  return {now,months,status:{},ids:new Map(),refs:{wid:new Set(),kev:new Set(),open:new Set()},
+    wid:{page:1,items:new Map(),updated:0,skipped:0,complete:false},openYears:[],truncated:[],trees:{}};
 }

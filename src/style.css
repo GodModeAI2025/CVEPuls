@@ -262,3 +262,20 @@ button:disabled,select:disabled{opacity:.55;cursor:default}
   .meta{gap:6px 12px;font-size:10.5px}
 }
 @media(prefers-reduced-motion:reduce){.syncbox.working #pulse,.loading-ring{animation:none}#bar{transition:none}}
+.memory,.memory label,.memory>div{display:flex;align-items:center;gap:12px}
+.memory{border-top:1px solid var(--line);margin-top:11px;padding-top:10px;font-size:12px;color:var(--muted)}
+.memory label{gap:7px;cursor:pointer;color:var(--copy);font-weight:750;flex-shrink:0}
+.memory input{width:16px;height:16px;margin:0;accent-color:var(--violet);cursor:pointer}
+.memory>div{margin-left:auto;white-space:nowrap;gap:14px}
+.memory button,.memory a{font-weight:700;color:var(--violet)}
+.memory a:hover,.memory button:hover{text-decoration:underline}
+.memory .warning{color:var(--orange)}
+@media(max-width:800px){
+ .memory{flex-wrap:wrap;gap:7px 10px}
+ .memory>span{order:3;flex:0 0 100%}
+}
+@media(max-width:620px){
+ .memory{font-size:11px}
+ .memory>div{gap:8px}
+ .memory input{width:15px;height:15px}
+}

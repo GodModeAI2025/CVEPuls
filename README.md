@@ -9,10 +9,24 @@ Wie viele eindeutige CVEs veröffentlicht die NVD pro Tag? Die deutschsprachige 
 Die [HTML-Datei](docs/index.html) enthält die Oberfläche, die Schriften, Three.js und den Programmcode. **Im Projekt sind keine Schwachstellendaten hinterlegt.** Beim Öffnen lädt dein Browser die Daten über die öffentlichen Schnittstellen und berechnet die Statistik in einem Web Worker. Dafür ist eine Internetverbindung erforderlich. Die Seite läuft auf GitHub Pages oder lokal per Doppelklick.
 
 - Der Fortschritt zeigt die geladenen Tage und den Stand jeder Quelle. Unter „Details“ findest du Empfangszeiten und mögliche Lücken. Die Kurve beginnt mit den jüngsten vollständigen Tagen.
-- Die Abstände zwischen den Anfragen berücksichtigen die Abrufgrenzen der Anbieter. Plane mehrere Minuten und je nach Zeitraum mehrere Dutzend Megabyte Datenverkehr ein. Die Jahresansicht lädt den älteren Zeitraum bei Bedarf nach.
-- **Daten aktualisieren** startet den Abruf von vorn. **Stoppen** erhält die bereits ausgewerteten Tage im Tab. Unter „Details“ setzt du ausschließlich die gestoppten oder fehlgeschlagenen Abrufe fort. Fehlende Tagesabschnitte werden ausgelassen. Ein Strich kennzeichnet eine nicht verfügbare Quelle.
-- CVE Puls verwendet weder dauerhaften Browserspeicher noch eine eigene Datenbank, einen eigenen Proxy oder einen zeitgesteuerten Abruf. Beim Schließen des Tabs endet die Auswertung. Nur ein von dir ausgelöster CSV-Download speichert Tagesstatistiken als Datei.
+- Die Abstände zwischen den Anfragen berücksichtigen die Abrufgrenzen der Anbieter. Plane beim ersten Besuch mehrere Minuten und je nach Zeitraum mehrere Dutzend Megabyte Datenverkehr ein. Die Jahresansicht lädt den älteren Zeitraum bei Bedarf nach.
+- **Daten aktualisieren** prüft alle Quellen auf Änderungen und erhält den bisherigen Stand. **Stoppen** erhält die bereits ausgewerteten Tage im Tab. Unter „Details“ setzt du ausschließlich die gestoppten oder fehlgeschlagenen Abrufe fort. Fehlende Tagesabschnitte werden ausgelassen. Ein Strich kennzeichnet eine nicht verfügbare Quelle.
+- **Im Browser merken** speichert auf Wunsch auch Zwischenstände lokal in IndexedDB. Beim nächsten Öffnen zeigt die Seite den letzten Stand und prüft Änderungen. **Cache löschen** entfernt die gespeicherten Daten und deaktiviert die Speicherung. Ohne Einwilligung bleibt der Stand im laufenden Tab.
+- Das Projekt hat keinen eigenen Datenserver, keinen Proxy und keinen zeitgesteuerten Abruf. Beim Schließen des Tabs endet der Abruf.
 - Die Quellen erhalten beim Abruf technische Verbindungsdaten wie deine IP-Adresse. Direkte Links auf Methodik, Datenschutz und Lizenzen warten mit dem Abruf bis zum Schließen des Hinweises. [Datenflüsse und Serverstandorte](https://godmodeai2025.github.io/CVEPuls/#datenfluesse)
+
+## Wie funktioniert der Folgebesuch?
+
+| Quelle | Abgleich mit vorhandenem Stand |
+|---|---|
+| NVD | Neue und geänderte CVEs über `lastModStartDate` und `lastModEndDate`, mit zehn Minuten Überlappung. Erst eine vollständige Änderungsliste ersetzt den alten Stand. Zurückweisungen werden berücksichtigt. Fehlende ältere Tage werden separat geladen. |
+| BSI via CIRCL | Abfrage mit `since` ab dem letzten Stand und einem Tag Überlappung. Geänderte WID-Meldungen ersetzen die früheren Zuordnungen. |
+| OpenCVE | GitHub-Versionsprüfung und [Vergleich geänderter Dateinamen](https://docs.github.com/en/rest/commits/commits#compare-two-commits). Erreicht der Vergleich die Grenze von 300 Dateien, werden die betroffenen Jahresverzeichnisse neu eingelesen. |
+| CISA KEV | Versionsprüfung für die offizielle Katalogdatei. Bei einer neuen Fassung ist ein vollständiger Katalogabruf erforderlich. |
+
+Der lokale Cache enthält Kennungen, Zuordnungen, Tage und den jeweiligen Abrufstand. Die Zustimmung liegt in `localStorage`. Quellenstände, die beim Öffnen älter als 30 Tage sind, werden verworfen. Die Speicherung hängt von den Browsereinstellungen ab. Bei lokal geöffneten Dateien oder im privaten Modus kann sie eingeschränkt sein. Für den verlässlichen Folgebesuch empfiehlt sich die GitHub-Pages-Adresse im selben Browserprofil.
+
+Geteilte Internetanschlüsse können gemeinsame API-Grenzen haben. Der Browser verteilt die Anfragen zeitlich und wartet bei vorübergehenden NVD-Ausfällen zunehmend länger. In Browsern mit Web Locks koordiniert er auch parallele Anfragen mehrerer Tabs. Bei einer Störung wird der vorhandene Stand als solcher gekennzeichnet.
 
 ## Quellen und Zählweise
 

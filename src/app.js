@@ -20,7 +20,43 @@ const label={nvd:'NVD',open:'OpenCVE',wid:'BSI / WID',kev:'CISA KEV'};
 const keys=Object.keys(label);
 let range='6',source='all',rows=[],layout,index=0,data=null,worker=null;
 let state={},now=Date.now(),months=6,available={},working=false,interim=true;
-let tableDirty=true,generation=0;
+let tableDirty=true,generation=0,base=null,retryTimer;
+const prefKey='CVEPuls/2/remember';
+const cacheDefault=$('cacheNote').textContent;
+const stamp=t=>date(t,compact)+' · '+new Date(t).toISOString().slice(11,19)+' UTC';
+function preference(){
+  try{return localStorage.getItem(prefKey)==='yes'}catch{return false}
+}
+function displayCache(enabled,message,error=false){
+  $('remember').checked=enabled;
+  $('forget').hidden=!enabled&&!error;
+  $('cacheNote').classList.toggle('warning',error);
+  const label=message||(enabled?'Cache aktiv · gespeicherte Daten werden geprüft':cacheDefault);
+  if($('cacheNote').textContent!==label) text('cacheNote',label);
+}
+function changeCache(value){
+  if(!worker) return displayCache(false,'Cache in diesem Browser nicht verfügbar.',true);
+  try{
+    if(value) localStorage.setItem(prefKey,'yes');
+    else{
+      localStorage.removeItem(prefKey);
+      localStorage.removeItem('CVEPuls/1/public-index');
+    }
+  }catch{
+    if(value) return displayCache(false,'Der Browser blockiert die Speicherung.',true);
+  }
+  displayCache(value,value?'Speicherung wird aktiviert …':'Cache wird gelöscht …');
+  worker.postMessage({type:'cache',value});
+}
+$('remember').onchange=e=>changeCache(e.target.checked);
+$('forget').onclick=()=>changeCache(false);
+window.addEventListener('storage',e=>{
+  if((e.key===prefKey||e.key===null)&&worker){
+    const value=preference();
+    displayCache(value);
+    worker.postMessage({type:'cache',value});
+  }
+});
 const periodLabel=(start,stop)=>date(start,start.slice(0,4)===stop.slice(0,4)?short:compact)+' – '+date(stop,compact);
 function drawTable(){
   if(!tableDirty||!on('tabular')) return;
@@ -38,7 +74,7 @@ function refresh(){
   const total=sum(rows,'value');
   const stop=iso(now),start=rangeStart(stop,range);
   const loaded=rows.length>0;
-  const first=loaded?rows[0].date:start,last=iso(Date.parse(stop)-day);
+  const first=loaded?rows[0].date:start,last=loaded?rows.at(-1).date:iso(Date.parse(stop)-day);
   const expected=(Date.parse(stop)-Date.parse(start))/day;
   const done=rows.length===expected;
   interim=!done||working||keys.some(k=>['failed','stopped'].includes(state[k]?.phase));
@@ -55,12 +91,13 @@ function refresh(){
   $('bar').style.width=(100*rows.length/expected)+'%';
   $('bar').parentElement.setAttribute('aria-label',rows.length+' von '+expected+' Tagen geladen');
   const incomplete=keys.some(k=>['failed','stopped'].includes(state[k]?.phase));
-  const subtitle=working?'Abgleich läuft':incomplete?'Abruf mit Lücken':'Abruf abgeschlossen';
+  const subtitle=working?base?'Aktualisiere Daten':'Abgleich läuft':incomplete?'Abruf mit Lücken':'Abruf abgeschlossen';
   text('headline',loaded?subtitle+' · '+rows.length+' von '+expected+' Tagen':working?'Browser ruft die Quellen ab …':'Keine Tageswerte verfügbar');
   text('unique',source==='all'?(done?'Ohne Mehrfachzählungen':'Zwischenstand'):label[source]);
   text('days',loaded?'Über '+rows.length+' Tage':'Kalendertage in UTC');
   text('kevLabel',available.kev?'Im CISA-KEV-Katalog':state.kev?.phase==='loading'?'Katalog wird geladen':'Kein KEV-Abgleich');
-  text('today',loaded?'Heute bisher '+number(data.today[source])+' CVEs · laufender UTC-Tag':'Kalendertage in UTC');
+  const today=data&&data.stop===stop?'Heute bisher '+number(data.today[source])+' CVEs · laufender UTC-Tag':'Datenstand vom '+date(data?.stop||stop,compact);
+  text('today',loaded?today:'Kalendertage in UTC');
   text('quality',working?'Abruf verfolgen':incomplete?'Lücken und Quellen anzeigen':'Datenstand und Abdeckung');
   text('overlap',loaded?number(sum(rows,'multiple'))+' von '+number(sum(rows,'all'))+' CVEs im geladenen Zeitraum wurden auch in weiteren Quellen gefunden. Jede ID zählt nur einmal.':'Jede CVE-ID zählt nur einmal. Die Zuordnungen zu den weiteren Quellen können sich überschneiden.');
   if(!loaded){
@@ -267,12 +304,26 @@ function describeSource(key,s,details=false){
   const dateText=s.latest?date(s.latest,compact):'';
   if(s.phase==='failed') return (s.count?n+' · ':'')+(details?s.error:s.error.includes('GitHub-Limit')?'GitHub-Limit':'Abruffehler');
   if(s.phase==='stopped') return (s.count?n+' · ':'')+'gestoppt';
-  if(s.hint) return s.hint;
+  if(s.hint){
+    const seconds=Math.ceil((s.retryAt-Date.now())/1000);
+    return seconds>0?s.hint.replace(/in [0-9]+ s/,'in '+seconds+' s'):'Erneuter Versuch …';
+  }
+  if(s.cachedAt&&!s.fresh&&s.phase==='loading') return n+' · prüfe Änderungen';
   if(!s.count&&s.phase==='loading') return 'Verbindung …';
   if(key==='nvd') return n+' Einträge'+(details&&s.from?' ab '+date(s.from,compact):'');
-  if(key==='wid') return n+' Meldungen'+(details?' · '+number(s.ids)+' verschiedene CVE-IDs · letzte Änderung '+dateText+(s.skipped?' · '+number(s.skipped)+' andere Einträge übersprungen':''):'');
+  if(key==='wid') return n+' Meldungen'+(details?' · '+number(s.ids)+' verschiedene CVE-IDs · letzte Änderung '+dateText+(s.skipped?' · '+number(s.skipped)+(s.skipped===1?' anderer Eintrag':' andere Einträge')+' übersprungen':''):'');
   if(key==='kev') return n+' IDs'+(details?' · Katalog vom '+dateText:'');
   if(key==='open') return details?n+' Dateinamen · '+s.years.join(', ')+(s.truncated.length?' · Liste gekürzt für '+s.truncated.join(', '):''):'Teilauswahl · '+n;
+}
+function showSource(k){
+  const s=state[k];
+  const task=$('task-'+k);
+  task.dataset.state=s?.phase||'';
+  task.querySelector('span').textContent=describeSource(k,s);
+  const responses=s?.responses?' · '+number(s.responses)+(s.responses===1?' Antwort':' Antworten'):'';
+  const delta=s?.changed==null?'':s.changed===0?' · unverändert':' · '+number(s.changed)+' geändert';
+  const received=s?.cachedAt&&!s.fresh?' · letzter Stand vom '+stamp(s.cachedAt):s?.at?' · gelesen um '+s.at.slice(11,19)+' UTC':'';
+  text('state-'+k,describeSource(k,s,true)+delta+responses+received);
 }
 function showState(){
   working=keys.some(k=>state[k]?.phase==='loading');
@@ -288,28 +339,32 @@ function showState(){
   for(const k of keys){
     const s=state[k];
     available[k]=k==='nvd'?!!data:!!s?.count;
-    const task=$('task-'+k);
-    task.dataset.state=s?.phase||'';
-    task.querySelector('span').textContent=describeSource(k,s);
-    const responses=s?.responses?' · '+number(s.responses)+(s.responses===1?' Antwort':' Antworten'):'';
-    text('state-'+k,describeSource(k,s,true)+responses+(s?.at?' · gelesen um '+s.at.slice(11,19)+' UTC':''));
+    showSource(k);
   }
+  clearInterval(retryTimer);
+  const waiting=keys.filter(k=>state[k]?.hint);
+  if(waiting.length) retryTimer=setInterval(()=>waiting.forEach(showSource),1000);
   if(!available[source]) source=$('source').value='all';
   const warning=failures.length?'Ohne vollständige Daten von '+failures.map(k=>label[k]).join(', ')+'. ':'';
   let note=working?'Die Kurve wächst mit jedem vollständigen Tagesabschnitt. Der Abruf kann mehrere Minuten dauern.':'BSI und OpenCVE zeigen die gefundenen Teilmengen. Der Gesamtwert basiert auf der NVD.';
+  if(working&&base) note='Letzter Stand aus dem '+base.kind+' vom '+stamp(base.at)+'. Der Browser prüft Änderungen und ergänzt fehlende Tage.';
   if(!working&&!data) note='Der Browser hat keine auswertbaren Veröffentlichungsdaten empfangen.';
   if(!working&&data&&state.nvd?.phase!=='done') note='Es sind nur die vollständig geladenen Tage enthalten.';
   if(!working&&data&&failures.length) note='Unter „Details“ kannst du den Abruf fortsetzen. Bereits geladene Tage bleiben erhalten.';
+  if(data&&base&&!state.nvd?.fresh&&state.nvd?.phase==='failed') note='Die Kurve zeigt den letzten NVD-Stand vom '+stamp(base.at)+'. Du kannst den Abruf unter „Details“ fortsetzen.';
+  if(!working&&data&&!failures.length&&state.nvd?.changed!=null) note=(state.nvd.changed?number(state.nvd.changed)+(state.nvd.changed===1?' NVD-Zuordnung':' NVD-Zuordnungen')+' aktualisiert. ':'NVD-Stand bestätigt. ')+'BSI und OpenCVE zeigen Teilmengen.';
   text('runNote',warning+note);
   text('progress',working?'Die Quellen werden direkt in deinem Browser abgerufen.':warning+'Letzter Abruf in diesem Tab um '+timestamp+'.');
   refresh();
 }
 function load(){
   generation++;
-  data=null;
+  base=null;
+  const cache=preference();
+  if(!worker) displayCache(cache);
   now=Date.now();
   months=range==='12'?12:6;
-  state=Object.fromEntries(keys.map(k=>[k,{phase:'loading'}]));
+  state=Object.fromEntries(keys.map(k=>[k,{...state[k],phase:'loading',hint:'',retryAt:0}]));
   showState();
   const fail=()=>{
     worker?.terminate();worker=null;
@@ -323,15 +378,22 @@ function load(){
       URL.revokeObjectURL(url);
       worker.onerror=fail;
       worker.onmessage=({data:msg})=>{
+        if(msg.type==='cache'){
+          if(!msg.enabled) try{localStorage.removeItem(prefKey)}catch{}
+          displayCache(msg.enabled,msg.message,msg.error);
+          return;
+        }
         if(msg.type!=='status'||msg.generation!==generation) return;
+        base=msg.base;
         now=msg.now;
         months=msg.months;
         if(msg.data) data=msg.data;
+        else if(!msg.from) data=null;
         state=msg.status;
         showState();
       };
     }
-    worker.postMessage({type:'start',months,generation});
+    worker.postMessage({type:'start',months,generation,cache});
   }catch{fail()}
 }
 $$('.again').forEach(btn=>btn.onclick=()=>load());
