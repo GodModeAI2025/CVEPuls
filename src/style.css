@@ -182,8 +182,10 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 Mono,monospace}
 #datenstand dl{font-size:14px}
 #datenstand dt{font-weight:800;margin-top:8px}
 #datenstand dd{margin:0 0 10px 0;color:var(--muted)}
-#datenstand .again{display:flex;gap:8px;align-items:center;background:var(--violet);color:var(--paper);font-weight:700;font-size:14px;padding:10px 15px;border-radius:10px}
-#datenstand .again:disabled{opacity:.55}
+.retry-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#datenstand .again,#retry{display:flex;gap:8px;align-items:center;background:var(--violet);color:var(--paper);font-weight:700;font-size:14px;padding:10px 15px;border-radius:10px}
+#retry{color:var(--violet);background:var(--soft)}
+#retry:hover{background:var(--glow)}
 #progress{min-height:40px}
 @media(min-width:981px){.hero{padding:32px 0 25px}.stats article{padding-top:17px;padding-bottom:16px}.graph{padding-top:20px;padding-bottom:15px}.switches{margin:10px 0 3px}.spark{bottom:38px}}
 @media(max-width:980px) and (min-width:801px){.controls{gap:6px}.seg button{padding:0 7px}.graph{padding:18px}}

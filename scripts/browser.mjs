@@ -14,7 +14,7 @@ const errors=[],requests=[];
 const today=iso(Date.now());
 const makeId=t=>['CVE',2099,String(Math.floor(t/day)).padStart(6,'0')].join('-');
 const yesterday=makeId(Date.parse(today)-day);
-let failure=false;
+let failure=false,interruptOpen=false;
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://**/*',async route=>{
   const address=route.request().url();
@@ -26,6 +26,10 @@ await page.route('https://**/*',async route=>{
   requests.push(source);
   const headers={'access-control-allow-origin':'*'};
   if(failure) return route.fulfill({status:400,headers,body:'disabled'});
+  if(interruptOpen&&source==='open'&&address.endsWith(String(Number(today.slice(0,4))-1))){
+    interruptOpen=false;
+    return route.fulfill({status:403,headers,body:'limited'});
+  }
   let json;
   if(source==='nvd'){
     const q=new URL(address).searchParams;
@@ -65,12 +69,28 @@ try{
   await ready();
   assert.equal(await text('#total'),'2');
   assert.match(await text('#headline'),/Lücken/);
+  await page.click('#status');
+  await page.click('#retry');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#status.busy');
+  assert.equal(await text('#total'),'2');
+  await page.click('#stopLoad');
+  await ready();
   const count=requests.length;
+  interruptOpen=true;
   await page.click('#reload');
   assert.equal(await text('#total'),'–');
   await ready();
   for(const key of Object.keys(endpoints)) assert(requests.slice(count).includes(key),key);
+  assert.match(await text('#state-open'),/GitHub-Limit/);
+  const completed=requests.length;
+  await page.click('#status');
+  await page.click('#retry');
+  await page.waitForFunction(()=>document.querySelector('#task-open').dataset.state==='partial');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(requests.slice(completed),['open','open']);
   assert.match(await text('#state-open'),/gekürzt/);
+  assert.match(await text('#state-open'),/3 Antworten/);
   assert.match(await text('#state-wid'),/Meldung/);
   assert.equal(await text('#widCount'),'1');
   await page.click('#tabular');

@@ -281,6 +281,7 @@ function showState(){
   $('status').classList.toggle('busy',working);
   $('status').classList.toggle('stale',failures.length>0);
   $('stopLoad').hidden=!working;
+  $('retry').hidden=!(failures.length&&worker&&iso(now)===iso(Date.now()));
   document.querySelector('.syncbox').classList.toggle('working',working);
   text('updated',working?'Datenabruf läuft':failures.length?'Teilstand · '+timestamp:'Berechnet · '+timestamp);
   available={all:!!data};
@@ -290,14 +291,15 @@ function showState(){
     const task=$('task-'+k);
     task.dataset.state=s?.phase||'';
     task.querySelector('span').textContent=describeSource(k,s);
-    text('state-'+k,describeSource(k,s,true)+(s?.at?' · gelesen um '+s.at.slice(11,19)+' UTC':''));
+    const responses=s?.responses?' · '+number(s.responses)+(s.responses===1?' Antwort':' Antworten'):'';
+    text('state-'+k,describeSource(k,s,true)+responses+(s?.at?' · gelesen um '+s.at.slice(11,19)+' UTC':''));
   }
   if(!available[source]) source=$('source').value='all';
   const warning=failures.length?'Ohne vollständige Daten von '+failures.map(k=>label[k]).join(', ')+'. ':'';
-  let note=working?'Die Kurve wächst mit jedem vollständigen Tagesabschnitt. Der Abruf kann mehrere Minuten dauern.':'OpenCVE zeigt nur Treffer aus den gelesenen Jahreslisten.';
+  let note=working?'Die Kurve wächst mit jedem vollständigen Tagesabschnitt. Der Abruf kann mehrere Minuten dauern.':'BSI und OpenCVE zeigen die gefundenen Teilmengen. Der Gesamtwert basiert auf der NVD.';
   if(!working&&!data) note='Der Browser hat keine auswertbaren Veröffentlichungsdaten empfangen.';
   if(!working&&data&&state.nvd?.phase!=='done') note='Es sind nur die vollständig geladenen Tage enthalten.';
-  if(!working&&data&&failures.includes('open')) note='Die Kurve nutzt die geladenen NVD-Tage. OpenCVE fehlt ganz oder teilweise.';
+  if(!working&&data&&failures.length) note='Unter „Details“ kannst du den Abruf fortsetzen. Bereits geladene Tage bleiben erhalten.';
   text('runNote',warning+note);
   text('progress',working?'Die Quellen werden direkt in deinem Browser abgerufen.':warning+'Letzter Abruf in diesem Tab um '+timestamp+'.');
   refresh();
@@ -334,6 +336,10 @@ function load(){
 }
 $$('.again').forEach(btn=>btn.onclick=()=>load());
 $('stopLoad').onclick=()=>worker?.postMessage({type:'cancel'});
+$('retry').onclick=()=>{
+  if(iso(now)!==iso(Date.now())) return load();
+  worker?.postMessage({type:'retry'});
+};
 route();
 if(['datenschutz','datenfluesse','lizenzen','methodik'].includes(targetId())){
   refresh();

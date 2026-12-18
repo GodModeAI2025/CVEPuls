@@ -10,7 +10,7 @@ Die [HTML-Datei](docs/index.html) enthält die Oberfläche, die Schriften, Three
 
 - Der Fortschritt zeigt die geladenen Tage und den Stand jeder Quelle. Unter „Details“ findest du Empfangszeiten und mögliche Lücken. Die Kurve beginnt mit den jüngsten vollständigen Tagen.
 - Die Abstände zwischen den Anfragen berücksichtigen die Abrufgrenzen der Anbieter. Plane mehrere Minuten und je nach Zeitraum mehrere Dutzend Megabyte Datenverkehr ein. Die Jahresansicht lädt den älteren Zeitraum bei Bedarf nach.
-- **Daten aktualisieren** startet den Abruf von vorn. **Stoppen** erhält die bereits ausgewerteten Tage im Tab. Fehlende Tagesabschnitte werden ausgelassen. Ein Strich kennzeichnet eine nicht verfügbare Quelle.
+- **Daten aktualisieren** startet den Abruf von vorn. **Stoppen** erhält die bereits ausgewerteten Tage im Tab. Unter „Details“ setzt du ausschließlich die gestoppten oder fehlgeschlagenen Abrufe fort. Fehlende Tagesabschnitte werden ausgelassen. Ein Strich kennzeichnet eine nicht verfügbare Quelle.
 - CVE Puls verwendet weder dauerhaften Browserspeicher noch eine eigene Datenbank, einen eigenen Proxy oder einen zeitgesteuerten Abruf. Beim Schließen des Tabs endet die Auswertung. Nur ein von dir ausgelöster CSV-Download speichert Tagesstatistiken als Datei.
 - Die Quellen erhalten beim Abruf technische Verbindungsdaten wie deine IP-Adresse. Direkte Links auf Methodik, Datenschutz und Lizenzen warten mit dem Abruf bis zum Schließen des Hinweises. [Datenflüsse und Serverstandorte](https://godmodeai2025.github.io/CVEPuls/#datenfluesse)
 
@@ -19,7 +19,7 @@ Die [HTML-Datei](docs/index.html) enthält die Oberfläche, die Schriften, Three
 | Herkunft | Was der Browser verarbeitet |
 |---|---|
 | [NVD des NIST](https://nvd.nist.gov/developers/vulnerabilities) | Die NVD-API liefert CVE-ID, Veröffentlichungszeit und Status für die Tageszählung. |
-| [BSI / CERT-Bund](https://wid.cert-bund.de/portal/wid/kurzinformationen) | [Vulnerability-Lookup von CIRCL](https://vulnerability.circl.lu/about) stellt öffentliche WID-Meldungen über eine browserzugängliche [API](https://vulnerability.circl.lu/.well-known/api-policy.json) bereit. Der Browser prüft Herausgeber, WID-Kennung und TLP-Freigabe und ordnet die referenzierten IDs zu. Die Übernahme kann zeitversetzt oder lückenhaft sein. |
+| [BSI / CERT-Bund](https://wid.cert-bund.de/portal/wid/kurzinformationen) | [Vulnerability-Lookup von CIRCL](https://vulnerability.circl.lu/about) stellt öffentliche WID-Meldungen über eine browserzugängliche [API](https://vulnerability.circl.lu/.well-known/api-policy.json) bereit. Der Browser prüft Herausgeber, WID-Kennung und TLP-Freigabe und ordnet die referenzierten IDs zu. Die Übernahme kann zeitversetzt oder lückenhaft sein. Der Filter zeigt daher eine Teilmenge. |
 | [CISA KEV](https://github.com/cisagov/kev-data) | Der offizielle GitHub-Spiegel des Katalogs kennzeichnet nachweislich ausgenutzte Schwachstellen. Die Zuordnung sagt nichts über den Zeitpunkt eines Angriffs aus. |
 | [OpenCVE](https://docs.opencve.io/concepts/kb/) | Der Browser vergleicht die Dateinamen der [Knowledge Base](https://github.com/opencve/opencve-kb) aus dem aktuellen und den beiden vorherigen CVE-Jahrgängen. GitHub kann große [Verzeichnislisten kürzen](https://docs.github.com/en/rest/git/trees#get-a-tree). Der Filter zeigt deshalb eine Teilmenge. |
 

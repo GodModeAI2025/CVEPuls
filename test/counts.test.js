@@ -140,3 +140,21 @@ test('Filter, CSV und fehlende Quellen bleiben konsistent',()=>{
     assert(lines.every((l,i)=>Number(l.split(';')[1])===rows[i].value&&l.split(';')[7]===''));
   }
 });
+
+test('Ein vollständig leer gemeldeter langer Zeitraum wird nicht als Nullserie gezeigt',async()=>{
+  await assert.rejects(nvdWindow(start-8*day,now,async()=>({totalResults:0,startIndex:0,vulnerabilities:[]}),dummy),/keine Einträge/);
+});
+test('Nach einer Unterbrechung werden bereits geladene Jahreslisten übersprungen',async()=>{
+  const run=createRun(now);
+  const called=[];
+  const get=async url=>{
+    called.push(url.slice(-4));
+    if(called.length===2) throw Error('Abrufgrenze');
+    return {tree:[{type:'blob',path:id+'.json'}],truncated:false};
+  };
+  await assert.rejects(loadOpen(run,get,dummy),/Abrufgrenze/);
+  await loadOpen(run,get,dummy);
+  assert.deepEqual(called,['2099','2098','2098','2097']);
+  assert.deepEqual(run.openYears,[2099,2098,2097]);
+  assert.equal(run.refs.open.size,1);
+});

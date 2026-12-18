@@ -12,7 +12,7 @@ function publish(run,recount=false){
 }
 async function launch(run,key){
   const original=run.status[key];
-  const state=run.status[key]={...original,phase:'loading',hint:'',error:'',at:null};
+  const state=run.status[key]={...original,phase:'loading',hint:'',error:''};
   const signal=run.controller.signal;
   const notify=msg=>{
     if(signal.aborted) return;
@@ -25,9 +25,14 @@ async function launch(run,key){
     publish(run,true);
   };
   try{
-    await loaders[key](run,url=>request(key,url,signal,notify),emit);
+    const get=async url=>{
+      const result=await request(key,url,signal,notify);
+      if(!signal.aborted) state.responses=(state.responses||0)+1;
+      return result;
+    };
+    await loaders[key](run,get,emit);
     if(signal.aborted) return;
-    state.phase=key==='open'||(key==='wid'&&state.skipped)?'partial':'done';
+    state.phase=key==='open'||key==='wid'?'partial':'done';
   }catch(error){
     if(signal.aborted) return;
     state.phase='failed';
@@ -48,6 +53,14 @@ function start(months,generation) {
 self.onmessage=({data})=>{
   if(data.type==='start') return start(data.months===12?12:6,data.generation);
   if(!active) return;
+  if(data.type==='retry'){
+    if(active.controller.signal.aborted) active.controller=new AbortController();
+    for(const key of Object.keys(loaders)){
+      if(['stopped','failed'].includes(active.status[key]?.phase)) launch(active,key);
+    }
+    publish(active,true);
+    return;
+  }
   if(data.type==='cancel'){
     active.controller.abort();
     for(const state of Object.values(active.status)){

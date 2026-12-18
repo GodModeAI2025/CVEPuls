@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; worker-src blob:; connect-src https://vulnerability.circl.lu https://services.nvd.nist.gov https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
-<meta name="description" content="Wie viele Schwachstellen werden täglich veröffentlicht? Eindeutige CVEs aus vier Quellen über sechs oder zwölf Monate mit Tageswerten und 7-Tage-Mittel.">
+<meta name="description" content="Wie viele Schwachstellen werden täglich veröffentlicht? Tägliche NVD-Veröffentlichungen über sechs oder zwölf Monate mit 7-Tage-Mittel und Abgleich mit BSI, CISA und OpenCVE.">
 <title>CVE Puls · Schwachstellen im Überblick</title>
 <link rel="icon" href="data:image/svg+xml,%%FAVICON%%">
 <style>%%CSS%%</style>
@@ -83,8 +83,8 @@
   <section id="quellen" aria-labelledby="sourcesTitle"><div class="row section-heading"><h2 id="sourcesTitle">Datenquellen</h2><a href="#methodik">Wie wird gezählt? @info</a></div>
     <div class="sources">
     <a class="card purple" href="https://nvd.nist.gov/general/nvd-dashboard" target="_blank" rel="noopener noreferrer"><i>@db</i><div><h3>NVD</h3><span>NIST</span></div><strong id="nvdCount"></strong>@arrow</a>
-    <a class="card blue" href="https://app.opencve.io/cve/" target="_blank" rel="noopener noreferrer"><i>@globe</i><div><h3>OpenCVE</h3><span id="hintOpen">Jahreslisten</span></div><strong id="openCount"></strong>@arrow</a>
-    <a class="card teal" href="https://wid.cert-bund.de/portal/wid/kurzinformationen" target="_blank" rel="noopener noreferrer"><i>@lock</i><div><h3>BSI / WID</h3><span id="hintWid">via CIRCL</span></div><strong id="widCount"></strong>@arrow</a>
+    <a class="card blue" href="https://app.opencve.io/cve/" target="_blank" rel="noopener noreferrer"><i>@globe</i><div><h3>OpenCVE</h3><span id="hintOpen">Teilmenge</span></div><strong id="openCount"></strong>@arrow</a>
+    <a class="card teal" href="https://wid.cert-bund.de/portal/wid/kurzinformationen" target="_blank" rel="noopener noreferrer"><i>@lock</i><div><h3>BSI / WID</h3><span id="hintWid">Teilmenge</span></div><strong id="widCount"></strong>@arrow</a>
     <a class="card orange" href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer"><i>@shield</i><div><h3>CISA KEV</h3><span>KEV-Katalog</span></div><strong id="kevCount"></strong>@arrow</a>
     </div>
     <p id="overlap"></p>

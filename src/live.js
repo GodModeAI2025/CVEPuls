@@ -39,8 +39,8 @@ export async function request(source,url,signal,notify){
       await response.body?.cancel();
       if(source==='open'&&code===403) {
         const reset=Number(response.headers.get('x-ratelimit-reset'))*1000;
-        const stamp=reset>Date.now()?new Date(reset).toISOString().slice(11,16)+' UTC':'später';
-        throw Error('GitHub-Limit · erneut ab '+stamp);
+        const stamp=reset>Date.now()?new Date(reset).toISOString().slice(11,19)+' UTC':'später';
+        throw Error('GitHub-Limit · '+(stamp==='später'?'später erneut versuchen':'erneut ab '+stamp));
       }
       if(code===429||code===403){
         const seconds=Number(response.headers.get('retry-after'))||60;
@@ -86,6 +86,7 @@ export async function nvdWindow(start,end,get,complete){
     if(!Number.isSafeInteger(page.totalResults)||page.totalResults<0||page.startIndex!==offset||
        !Array.isArray(page.vulnerabilities)||page.vulnerabilities.length!==Math.min(size,page.totalResults-offset))
        throw Error('Unvollständige NVD-Seite');
+    if(page.totalResults===0&&end-start>=7*day) throw Error('NVD hat für den gesamten Zeitraum keine Einträge geliefert');
     total??=page.totalResults;
     if(total!==page.totalResults) throw Error('NVD-Zahl während des Abrufs geändert');
     let first=null,last=null;
@@ -170,6 +171,7 @@ export async function loadOpen(run,get,emit){
   const endYear=Number(iso(run.now).slice(0,4));
   // Filename indexes only. GitHub may truncate very large year directories.
   for(let year=endYear;year>=endYear-2;year--){
+    if(run.openYears.includes(year)) continue;
     const result=await get(endpoints.open+year);
     const ids=openIds(result);
     for(const id of ids) run.refs.open.add(id);

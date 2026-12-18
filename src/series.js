@@ -13,7 +13,7 @@ export function view(data,range,key) {
 }
 export function csv(rows,key,available,partial) {
   const label={all:'Gesamt',wid:'BSI WID',nvd:'NVD',open:'OpenCVE',kev:'CISA KEV'}[key];
-  const head=['Datum (UTC)','Tageswert ('+label+')','7-Tage-Mittel','Davon in CISA KEV','Alle eindeutigen CVEs','NVD','OpenCVE (Teilmenge)','BSI WID über CIRCL','CISA KEV','Abdeckung'];
+  const head=['Datum (UTC)','Tageswert ('+label+')','7-Tage-Mittel','Davon in CISA KEV','Alle eindeutigen CVEs','NVD','OpenCVE (Teilmenge)','BSI WID über CIRCL (Teilmenge)','CISA KEV','Abdeckung'];
   return '\ufeff'+head.join(';')+'\r\n'+rows.map(r=>[
     r.date,r.value,r.mean==null?'':r.mean.toFixed(2).replace('.',','),
     available.kev?r.exploited:'',r.all,r.nvd,available.open?r.open:'',available.wid?r.wid:'',available.kev?r.kev:'',
