@@ -56,7 +56,7 @@ Der optionale Browsertest benötigt einen installierten Chrome. Er erzeugt Testf
 
 ## Rechte und Verantwortung
 
-Private, unabhängige Demo von Mark Zimmermann. Die Angaben können unvollständig, fehlerhaft oder veraltet sein. Vor Sicherheitsentscheidungen sind die Originalmeldungen und Herstellerangaben zu prüfen. Zwingende gesetzliche Ansprüche bleiben unberührt.
+Mark Zimmermann hat CVE Puls privat als unabhängiges Demoprojekt erstellt. Prüfe selbst anhand der Originalmeldungen und Herstellerhinweise, ob die Aussagen zutreffen und die Angaben vollständig und aktuell sind. Beurteile vor einer Sicherheitsentscheidung, welche Auswirkungen die gemeldeten Schwachstellen auf deine Systeme haben. Zwingende gesetzliche Ansprüche bleiben unberührt.
 
 Die [MIT-Lizenz](LICENSE) gilt für den eigenen Programmcode. Die HTML-Datei enthält die Originalhinweise für Three.js (MIT), Manrope und JetBrains Mono (SIL Open Font License 1.1) sowie die [CVE-Nutzungsbedingungen](CVE-LICENSE.txt). CVE™ ist eine Marke der MITRE Corporation. © 1999–2026 The MITRE Corporation.
 
